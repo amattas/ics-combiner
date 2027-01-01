@@ -74,3 +74,31 @@ def test_health_is_served_while_combine_fetch_is_blocked(monkeypatch, authentica
     assert outcome["released_by_health"], (
         "/app/health was blocked behind an in-flight combine request"
     )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/app/wrong-key/{hash}/ics",
+        "/app/{key}/wrong-hash/ics",
+        "/app/%C3%A9/{hash}/ics",
+        "/app/unknown",
+    ],
+    ids=["wrong-key", "wrong-hash", "non-ascii-key", "unknown-path"],
+)
+def test_rejected_request_gets_an_immediate_empty_404(monkeypatch, path):
+    server = _load_server(monkeypatch, authenticated=True)
+    url = path.format(key=API_KEY, hash=server._calc_api_hash(API_KEY, SALT))
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=server.app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            # A reject that waits holds a connection open for an anonymous caller.
+            return await asyncio.wait_for(client.get(url), timeout=1)
+
+    response = asyncio.run(scenario())
+
+    assert response.status_code == 404
+    assert response.content == b""

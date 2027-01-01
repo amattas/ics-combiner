@@ -4,7 +4,6 @@ ICS Combiner FastAPI app with dual-factor path authentication.
 Exposes a health endpoint and an authenticated ICS combine endpoint.
 """
 
-import asyncio
 import hashlib
 import hmac
 import logging
@@ -186,14 +185,14 @@ def create_app() -> FastAPI:
                 default=None, description="Comma-separated IDs to exclude"
             ),
         ) -> Response:
-            if not hmac.compare_digest(key, api_key) or not hmac.compare_digest(
-                hash, api_hash
-            ):
+            # Compare bytes: compare_digest raises TypeError on non-ASCII str.
+            if not hmac.compare_digest(
+                key.encode(), api_key.encode()
+            ) or not hmac.compare_digest(hash.encode(), api_hash.encode()):
                 logger.warning(
                     "Invalid authentication attempt from %s",
                     request.client.host if request.client else "unknown",
                 )
-                await asyncio.sleep(30)
                 return Response(status_code=404)
 
             # Blocking upstream fetches must not stall the event loop (health probes).
@@ -209,7 +208,6 @@ def create_app() -> FastAPI:
                     "Invalid path attempted from %s",
                     request.client.host if request.client else "unknown",
                 )
-                await asyncio.sleep(30)
             return Response(status_code=404)
 
     else:
